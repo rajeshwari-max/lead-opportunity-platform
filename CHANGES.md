@@ -5,6 +5,23 @@ what was changed, **why**, and how to verify it.
 
 ---
 
+## 2026-11-30 — Nightly scrape stops by itself when done (new pages only)
+
+- The nightly scrape started at 22:00 and re-read every page of every source
+  ("full scan", no time limits), so it ran until the 08:00 hard stop cut it
+  off. `full_source_scan` now defaults to **false**: each source stops after
+  `stale_page_streak` (3) pages with nothing new (listings are newest-first),
+  a source is stopped after 2.5 h and the whole run after 5.5 h. The run ends
+  as soon as the new leads are in and stops by itself.
+- Still at 22:00 start. The 06:00 morning report is unchanged (it also reports
+  a run that finished early); 08:00 remains only as a backstop.
+- `LOP_FULL_SOURCE_SCAN=true` restores the old behaviour for a one-off backfill.
+- Why: requested so the scrape takes only as long as it needs.
+- Verify: `pytest tests/test_full_scan_policy.py`; next morning the 06:00
+  report shows the run's duration.
+
+---
+
 ## 2026-11-30 — Awards are scraped; only those giving money reach the dashboard
 
 - Until now every award or prize on a source page was thrown away at ingest

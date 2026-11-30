@@ -19,18 +19,24 @@ class Settings(BaseSettings):
     max_retries: int = 3
     retry_backoff: float = 2.0          # exponential backoff base (seconds)
     concurrency_per_source: int = 4     # concurrent page fetches per website
-    # Walk every page of every source (no page limits, no per-source time
-    # limit). Safe only because the scrape runs once a night inside a fixed
-    # window: it starts at 22:00, is health-checked at 06:00 and is stopped at
-    # 08:00 at the latest (scrape_health_check_at / scrape_hard_stop_at below).
-    # False = bounded scans: a source stops after `stale_page_streak` pages
-    # with nothing new or after source_timeout_s; the run after run_timeout_s.
-    full_source_scan: bool = True
+    # How much of each source the nightly run reads.
+    #   False (default since 2026-11-30): new pages only. Listings are
+    #     newest-first, so a source stops after `stale_page_streak` pages with
+    #     nothing new; a source is also stopped after source_timeout_s and the
+    #     whole run after run_timeout_s. The run therefore ends as soon as the
+    #     new leads are in (usually a few hours after the 22:00 start) and stops
+    #     by itself, instead of re-reading every archive page until 08:00.
+    #   True: walk every page of every source with no time limits; only the
+    #     08:00 hard stop (scrape_hard_stop_at) ends it. Use for a one-off
+    #     backfill: LOP_FULL_SOURCE_SCAN=true.
+    full_source_scan: bool = False
     # The nightly scrape window, in scrape_window_timezone (HH:MM, blank = off).
     # 06:00: if the scrape is still running, check it is making progress. If no
     # page has finished for scrape_stall_minutes it is stuck and is stopped
     # then; otherwise it carries on. Either way an alert email says which.
     # 08:00: anything still scraping is stopped, so nothing scrapes in the day.
+    # With new-pages-only runs (full_source_scan false) the run normally ends
+    # by itself long before; 08:00 is only a backstop.
     scrape_window_timezone: str = "Asia/Kolkata"
     scrape_window_start_at: str = "22:00"
     scrape_health_check_at: str = "06:00"

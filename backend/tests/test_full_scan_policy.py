@@ -8,10 +8,14 @@ def _sources(n):
     return [SimpleNamespace(name=str(i), display_name=str(i)) for i in range(n)]
 
 
-def test_full_scans_are_bounded_by_the_nightly_window():
-    # Every page is walked, so the run must be ended by the window instead.
+def test_nightly_runs_read_new_pages_only_and_end_by_themselves():
+    # Since 2026-11-30 a run stops each source at pages it has already seen and
+    # ends when the new leads are in; the per-source and whole-run limits bound
+    # it, and the 08:00 stop and 06:00 report remain as a backstop.
     fields = type(mod.settings).model_fields
-    assert fields["full_source_scan"].default is True
+    assert fields["full_source_scan"].default is False
+    assert fields["stale_page_streak"].default >= 1
+    assert fields["source_timeout_s"].default <= fields["run_timeout_s"].default
     assert fields["scrape_hard_stop_at"].default == "08:00"
     assert fields["scrape_health_check_at"].default == "06:00"
     assert fields["run_timeout_s"].default < 6 * 3600
