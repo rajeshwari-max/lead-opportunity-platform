@@ -39,6 +39,12 @@ _SORTABLE = {
 }
 
 
+
+def _dashboard_categories() -> list[str]:
+    from app.services.award_benefit import dashboard_categories
+    return dashboard_categories()
+
+
 class FilterService:
     """Stateless query builder; injected with a per-request Session."""
 
@@ -118,8 +124,9 @@ class FilterService:
         # those categories.  Enforce the same allow-list at the query boundary
         # so counts, pagination and exports all agree.
         if f.opportunity_types_only:
+            from app.services.award_benefit import dashboard_categories
             enabled_categories = [
-                Category(value) for value in settings.enabled_categories
+                Category(value) for value in dashboard_categories()
                 if value in Category._value2member_map_
             ]
             if enabled_categories:
@@ -371,7 +378,7 @@ class FilterService:
             # re-sorted alphabetically by whatever the data happens to contain.
             "categories": [
                 c.value for c in Category
-                if c.value in settings.enabled_categories
+                if c.value in _dashboard_categories()
                 and (not present_categories
                      or c.value in present_categories
                      or c.value in (f.categories or []))
@@ -473,7 +480,7 @@ class FilterService:
             # Only enabled categories surface in cards/charts (hides Challenge/Other)
             by_category={
                 k: v for k, v in group_count("category").items()
-                if k in settings.enabled_categories
+                if k in _dashboard_categories()
             },
             by_region=group_count("region"),
             by_vertical=vertical_counts,

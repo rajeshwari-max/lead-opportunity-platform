@@ -36,7 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-SKIP_BY_DEFAULT = {"web_discovery"}   # paid search API, not a website
+SKIP_BY_DEFAULT: set[str] = set()
 
 
 def _verdict(live: dict | None, health) -> str:

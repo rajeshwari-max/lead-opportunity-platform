@@ -42,6 +42,13 @@ export interface Opportunity {
   /** Set only when no vertical and no brand cleared its threshold — see
    *  backend services/miscellaneous.py. A display label, never a routing one. */
   miscellaneous?: Miscellaneous | null;
+  /** Award leads only: what the award gives, read from its text unless an
+   *  admin set it (source "admin"). Null for other categories. */
+  award_benefit?: "monetary" | "recognition" | "both" | "unknown" | null;
+  award_benefit_source?: "detected" | "admin" | null;
+  /** Name of the whitelisted organisation this lead comes from (Directories ->
+   *  Whitelist). Absent/null = not flagged. */
+  whitelisted_by?: string | null;
   summary: string;
   location: string;
   eligibility: string;

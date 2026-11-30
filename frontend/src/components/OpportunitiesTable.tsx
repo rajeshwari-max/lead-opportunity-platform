@@ -601,6 +601,7 @@ export function OpportunitiesTable({ data, loading, filters, onChange, facets, r
 
                           <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground">
                             {o.organization && <span><b className="font-semibold text-foreground">Organisation:</b> {o.organization}</span>}
+                            {o.whitelisted_by && <span className="rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-800">★ Whitelisted: {o.whitelisted_by}</span>}
                             {o.source_website && <span><b className="font-semibold text-foreground">Source:</b> {o.source_website}</span>}
                             {o.location && <span><b className="font-semibold text-foreground">Location:</b> {o.location}</span>}
                             {o.country && <span><b className="font-semibold text-foreground">Country:</b> {o.country}</span>}

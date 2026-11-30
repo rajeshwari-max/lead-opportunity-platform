@@ -171,7 +171,11 @@ _ALREADY_AWARDED = re.compile(
     r"contract\s+award|award\s+notice|notice\s+of\s+award|"
     r"(has|have|were|was)\s+(been\s+)?(awarded|selected|granted|funded)|"
     r"receiv(es|ed)\s+(a\s+|an\s+|\$|£|€|₹|funding|grant|award)|"
-    r"win(s|ner|ners)\b|"
+    # Past-tense winners only. A bare "winners" also appears in every open
+    # award call ("winners receive USD 20,000"), so it no longer counts on its
+    # own (2026-11-30, when awards with prize money joined the dashboard).
+    r"\bwins\b|\bwon\b|winners?\s+(named|selected|revealed)\b|"
+    r"winners?\s+of\s+(the\s+)?(20\d\d|this|last)\b|"
     # "Announcing our 2026 grantees" — the noun can sit several words after
     # the verb ("our", a year, a count), so this spans up to 30 characters
     # rather than trying to enumerate the determiners.

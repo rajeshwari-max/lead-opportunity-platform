@@ -73,63 +73,23 @@ class Settings(BaseSettings):
     weekly_usage_report_at: str = "18:00"
     weekly_usage_report_timezone: str = "Asia/Kolkata"
 
-    # Public-web opportunity discovery ------------------------------------
-    #
-    # This does not try to crawl the whole internet from EC2. A general web
-    # index has already done that job; we query it for current calls and then
-    # send each result through the platform's normal opportunity/deadline/
-    # classification/deduplication pipeline. Scraping a search engine's HTML
-    # is brittle and usually violates its automated-access rules, so the
-    # integration uses Brave's supported Web Search API.
-    #
-    # The source is registered only when this is enabled and the key is
-    # present. An unconfigured EC2 instance therefore does not add a failing
-    # job to scheduled/all-source runs.
-    web_discovery_enabled: bool = False
-    brave_search_api_key: str = ""
-    # Discovery is bounded by requests rather than pretending one result page
-    # is the whole web.  The default query set contains broad coverage across
-    # every geography/theme plus narrower category searches.  Each query is
-    # paginated, but both the per-run and monthly request budgets below are
-    # hard stops, including retries and admin-triggered daytime runs.
-    # 72 is the complete built-in matrix: 6 Catalyst themes x 3 geographies,
-    # first as broad searches and then across the three opportunity families.
-    web_discovery_max_queries: int = 72
-    web_discovery_results_per_query: int = 20
-    # Brave supports result offsets 0..9. Walk all ten pages when the API says
-    # more results exist; most queries naturally stop earlier.
-    web_discovery_max_pages_per_query: int = 10
-    web_discovery_request_budget_per_run: int = 720
-    # 720 requests/day needs up to 22,320 in a 31-day month. Keep a small
-    # margin so the new daily schedule does not exhaust its own software cap.
-    web_discovery_monthly_request_limit: int = 25000
-    web_discovery_fetch_concurrency: int = 4
-    # Whole-web search is metered separately from ordinary website scraping.
-    # Automatic runs include it only after this many calendar days; all other
-    # registered sources retain their normal daily cadence. Daily is the
-    # production default; request/monthly budgets remain the cost guardrails.
-    web_discovery_interval_days: int = 1
-    # Brave freshness code: pd (day), pw (week), pm (31 days), py (year), or a
-    # supported custom date range. Blank searches the full index; source-page
-    # deadline validation, rather than publication age, decides what is live.
-    # Blank means the full public index. A recent-month filter omitted calls
-    # published earlier whose deadlines are still open; the source-page
-    # deadline gate below is the authoritative freshness check.
-    web_discovery_freshness: str = ""
-    # Pipe-separated extra searches. They receive first claim on the query
-    # budget, then built-in category/theme/geography searches fill the rest.
-    web_discovery_extra_queries: str = ""
-    # A search result is not admitted merely because its title says "grant".
-    # Its own page must expose a readable, non-past deadline, or explicitly say
-    # that applications are rolling/open-ended. Keeping this true prevents
-    # undated news/programme pages from becoming permanent Active rows.
-    web_discovery_require_deadline: bool = True
-    # A public opportunity page can be an empty JavaScript shell over plain
-    # HTTP.  Retry only candidates that fail the deadline/page gate, render at
-    # most this many in one run, and serialize Chromium launches.  This reuses
-    # BaseScraper's Playwright teardown so browser processes cannot accumulate.
-    web_discovery_js_render_enabled: bool = True
-    web_discovery_js_render_limit_per_run: int = 30
+    # "Bring this lead back on" reminders (services/followup_reminders.py):
+    # each morning, everyone whose saved leads come back that day gets one
+    # email listing them. Blank time turns it off.
+    followup_reminder_enabled: bool = True
+    followup_reminder_at: str = "09:15"
+    followup_reminder_timezone: str = "Asia/Kolkata"
+
+    # Source websites that keep finding nothing (services/source_standing.py):
+    # after this many finished runs in a row with nothing found, an active
+    # website moves to "review" automatically; after this many days in review
+    # with still nothing, it is marked "Suggested: drop" for an admin to drop.
+    # Nothing is dropped automatically. The check runs daily at the time below.
+    source_auto_review_enabled: bool = True
+    source_auto_review_after_runs: int = 5
+    source_suggest_drop_after_days: int = 14
+    source_review_at: str = "08:30"
+
     # How long an undated ("Ongoing") listing may go unseen by a scrape before it
     # is retired. These rows carry no deadline, so nothing else can ever close
     # them — without this they stay in the live view permanently, which is why
@@ -194,6 +154,10 @@ class Settings(BaseSettings):
     enabled_categories: list[str] = [
         "Grant", "RFP", "Tender", "Proposal",
     ]
+    # Awards and prizes from source pages: stored and shown only when they give
+    # money or funding (services/award_benefit.py). Trophy-only awards, and
+    # awards that do not say, are not stored. false = awards are skipped as before.
+    award_category_enabled: bool = True
 
     # Hierarchical opportunity classifier. The tracked model artifact is used
     # when present; disabling it or a load failure falls back to the existing

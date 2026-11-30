@@ -5,6 +5,134 @@ what was changed, **why**, and how to verify it.
 
 ---
 
+## 2026-11-30 — Awards are scraped; only those giving money reach the dashboard
+
+- Until now every award or prize on a source page was thrown away at ingest
+  ("category Award outside dashboard scope"). Now an award or prize people
+  apply for is kept when its text states prize money or funding (an amount,
+  "cash prize", "prize money", "includes a grant", "stipend"...), and stored
+  with category **Award**. An award that offers only a trophy, medal or
+  certificate, or does not say, is not stored (counted in the run's rejection
+  reasons as "award without prize money or funding").
+- What counts as an award call: "award" or "prize" in the title, but not a
+  grant call, an RFP/tender, a fellowship, or a contract award / past winner
+  (`is_award_call` in `services/award_benefit.py`). RFP/Tender rows are never
+  re-labelled. Award is kept out of the keyword classifier, so nothing becomes
+  an Award without the money check.
+- The past-award filter (`opportunity_gate.py`) no longer treats a bare
+  "winners" as a past award: open calls say "winners receive USD 20,000".
+  Past-tense phrasing ("won", "winners of the 2025...", "winners named") still
+  rejects.
+- Award is a dashboard category (filter, chart, exports) when
+  `LOP_AWARD_CATEGORY_ENABLED=true` (default); false restores the old
+  behaviour. Each Award lead also carries its Money / Trophy label (previous
+  change).
+- `scripts/award_money_check.py` lists live award leads with and without
+  money; `--apply --backup <file>` archives the ones without (status Expired,
+  nothing deleted). Manually entered leads and awards an admin marked as Money
+  are never archived.
+- Verify: `pytest tests/test_award_benefit.py`.
+
+---
+
+## 2026-11-30 — Whitelisted organisations: leads from them are flagged
+
+- Directories has a **Whitelist** tab again, for whitelisted organisations
+  only (the general Organisations tab stays removed). Each entry: the
+  organisation's name and, optionally, other names it is listed under,
+  comma-separated (stored as kind "organisation", role "whitelist"; other
+  names in `institution`).
+- A lead is flagged when its organisation or its source website names an
+  active whitelisted organisation, as whole words (so "UNDP" matches "UNDP
+  Procurement" and "United Nations Development Programme (UNDP)"); names
+  under three letters match only exactly (`services/whitelist.py`). Checked
+  on read, so adding or removing an organisation applies to every stored lead.
+- Shown as "★ Whitelisted" on the lead in the list, and "★ Whitelisted
+  organisation: <name>" in the opportunity brief (user and admin dashboards).
+  API: `whitelisted_by` on each opportunity.
+- `scripts/whitelist_matches.py` lists how many live leads each whitelisted
+  organisation flags, with examples; `--try "<name>"` previews a name before
+  adding it. Read-only.
+- Verify: `pytest tests/test_whitelist.py`.
+
+---
+
+## 2026-11-30 — Where each website stands (auto-review, suggested drop); award benefit label
+
+**Websites (Directories -> Websites)**
+- Each website with a scraper now shows where it stands: last run and what it
+  found, how many runs in a row found nothing, and how long since it last
+  found anything (`services/source_standing.py`, returned as `standing` by
+  `GET /api/directories/website`).
+- Review is automatic: after 5 finished runs in a row with nothing found, an
+  active website moves to "review" with a note in its history (actor
+  "platform"). Review does not stop scraping. If it finds results again while
+  in that review, it returns to "active" by itself. Daily job
+  `source-standing-review`, 08:30 India time.
+- Drop is a person's decision: after 14 days in review with still nothing,
+  the website shows "Suggested: drop"; its form offers "Drop this website",
+  which fills status and a reason for the admin to save. Nothing is dropped
+  automatically. A review set by a person is never changed by the platform.
+- Settings: `LOP_SOURCE_AUTO_REVIEW_ENABLED`, `LOP_SOURCE_AUTO_REVIEW_AFTER_RUNS`
+  (5), `LOP_SOURCE_SUGGEST_DROP_AFTER_DAYS` (14), `LOP_SOURCE_REVIEW_AT`.
+
+**Awards: money or trophy**
+- Every Award lead now says what it gives: Prize money, Trophy / recognition,
+  Money + trophy, or Benefit not stated. Read from the lead's own text
+  (amounts, "cash prize", "prize money" / trophy, medal, certificate, plaque)
+  by `services/award_benefit.py`, on read, so it applies to every stored lead.
+  An admin's choice in the brief still wins and is shown as confirmed.
+- Shown as a label on the lead in the list and in the brief's Award benefit
+  box (with the words that decided it). API: `award_benefit`,
+  `award_benefit_source` on each opportunity.
+- Why: requested (track website standing, review then drop; award = money or trophy).
+- Verify: `pytest tests/test_source_standing.py tests/test_award_benefit.py`.
+
+---
+
+## 2026-11-30 — Reminder email when a saved lead is due to come back
+
+- "+ Add lead" already let anyone enter a lead by hand with a "Bring this
+  lead back on" date; on that date it showed under My leads -> Follow-ups due,
+  but only if the person opened the dashboard. Now, each morning at 09:15
+  India time, everyone whose saved leads come back that day gets one email
+  listing them (title, next action, deadline, a link that opens the lead in
+  My workspace). Works for manually entered leads and for any saved lead with
+  a bring-back date.
+- Each lead is emailed once, on its date. A missed morning (server down) is
+  caught up the next day, up to a week back; the last date covered is kept in
+  `backend/data/followup_reminders.json` (not in git). Older overdue
+  follow-ups are not re-sent daily; they stay in Follow-ups due. Only saved
+  leads, only active team members.
+- New `services/followup_reminders.py`; scheduler job `lead-followup-reminders`
+  (`LOP_FOLLOWUP_REMINDER_ENABLED`, `LOP_FOLLOWUP_REMINDER_AT`, blank = off).
+  The Add lead form now says a reminder email comes that morning.
+- Why: requested so a manually entered lead reliably comes back in future.
+- Verify: `pytest tests/test_followup_reminders.py tests/test_nightly_scrape_window.py`.
+
+---
+
+## 2026-11-26 — Whole Web Discovery (Brave Search API) removed
+
+- Removed on request: the Whole Web Discovery source and every use of the
+  Brave Search API. Deleted `backend/app/scrapers/web_discovery.py`,
+  `backend/tests/test_web_discovery.py` and `docs/WEB_DISCOVERY.md`; removed
+  its registration (`scrapers/__init__.py`), its source contract
+  (`source_manifest.py`), all `web_discovery_*` / `brave_search_api_key`
+  settings (`config.py`, `.env.example`), and the scheduler's every-N-days
+  logic for it (`scheduler.py`: the nightly batch now simply runs every
+  enabled source). `check_all_sources.py` no longer needs to skip it.
+- The Playwright install in `deploy/update.sh` stays: UNGM, DevelopmentAid
+  and other JavaScript sites need it. Only its comment changed.
+- Nothing stored was deleted: leads it found earlier stay and expire with
+  their deadlines like any other lead; its run history stays. Any leftover
+  `LOP_BRAVE_SEARCH_API_KEY` / `LOP_WEB_DISCOVERY_*` lines in `backend/.env`
+  are ignored, but should be removed from the server.
+- Verify: full backend suite (1,501 passed); no "web_discovery" or "Brave"
+  left in code (`git grep -i "web_discovery\|brave"`).
+
+---
+
 ## 2026-11-24 — Directories: Organisations tab removed; last "Company" wording renamed
 
 - Directories now shows two tabs, Keywords and Websites. The Organisations tab

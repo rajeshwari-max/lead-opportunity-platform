@@ -16,7 +16,7 @@ from sqlalchemy import select, update, text
 
 from app.core.config import settings
 from app.database.db import immediate_session_scope, session_scope
-from app.database.models import Opportunity, ScrapeRun, Status
+from app.database.models import Category, Opportunity, ScrapeRun, Status
 from app.services import run_lock
 from app.services.scrape_outcome import Evidence, Outcome, classify
 from app.schemas.opportunity import RawOpportunity
@@ -774,7 +774,8 @@ class ScraperManager:
         from app.services.actionable import application_today
         today = application_today()
         batch_uids: set[str] = set()  # catch duplicates within the same batch too
-        enabled_categories = set(settings.enabled_categories)
+        from app.services.award_benefit import dashboard_categories, is_award_call, keep_award
+        enabled_categories = set(dashboard_categories())
         contract = contract_for(source_key or "",
                                 batch[0].source_website if batch else "")
         for raw in batch:
@@ -974,10 +975,25 @@ class ScraperManager:
                               why, (raw.title or "")[:60])
                     continue
 
+            # Awards (2026-11-30): an award or prize people apply for is kept
+            # only when it gives money or funding, and is then stored as an
+            # Award. A trophy / certificate-only award, or one that does not
+            # say, is not stored. RFP/Tender rows are never re-labelled.
+            if settings.award_category_enabled and category not in (Category.RFP, Category.TENDER) \
+                    and is_award_call(raw.title):
+                if keep_award(raw.title, raw.summary, raw.eligibility, raw.funding_amount):
+                    category = Category.AWARD
+                else:
+                    rejected += 1
+                    self._note_rejection(source_key, "award without prize money or funding")
+                    log.debug("[%s] rejected (award without money): %s",
+                              raw.source_website, (raw.title or "")[:60])
+                    continue
+
             # The platform's working scope is intentionally narrow.  A
             # curated board may contain adjacent record types, and a page
             # hint may still fail to identify the row; neither should turn
-            # an Other/Award/Challenge into stored dashboard inventory.
+            # an Other/Challenge into stored dashboard inventory.
             if category.value not in enabled_categories:
                 rejected += 1
                 self._note_rejection(source_key,

@@ -122,6 +122,24 @@ class OpportunityOut(BaseModel):
     # routing - see services/miscellaneous.py.
     miscellaneous: dict | None = None
 
+    # Award leads only: what the award gives — monetary | recognition | both |
+    # unknown — read from the lead's text (services/award_benefit.py) unless an
+    # admin set it, in which case the source is "admin". None for other leads.
+    award_benefit: str | None = None
+    award_benefit_source: str | None = None
+    # Name of the whitelisted organisation this lead comes from (Directories ->
+    # Whitelist; services/whitelist.py), set by the API on read. None = not flagged.
+    whitelisted_by: str | None = None
+
+    @model_validator(mode="after")
+    def _award(self) -> "OpportunityOut":
+        if self.category == Category.AWARD and self.award_benefit is None:
+            from app.services.award_benefit import detect
+            self.award_benefit = detect(self.title, self.summary, self.eligibility,
+                                        self.funding_amount)["type"]
+            self.award_benefit_source = "detected"
+        return self
+
     @model_validator(mode="after")
     def _documents(self) -> "OpportunityOut":
         try:

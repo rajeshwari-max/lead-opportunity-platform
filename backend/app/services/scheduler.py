@@ -30,6 +30,8 @@ _HEALTH_JOB_ID = "scrape-health-check"
 _HARD_STOP_JOB_ID = "scrape-hard-stop"
 _MONTHLY_HEALTH_JOB_ID = "monthly-source-health-report"
 _WEEKLY_USAGE_JOB_ID = "weekly-lead-gen-usage-report"
+_FOLLOWUP_JOB_ID = "lead-followup-reminders"
+_SOURCE_REVIEW_JOB_ID = "source-standing-review"
 
 # APScheduler's defaults already give max_instances=1 and coalesce=True, but
 # they are spelled out on every job below because "the default happens to be
@@ -171,10 +173,6 @@ class ScrapeScheduler:
         self.last_finished: datetime | None = None
         self.last_status: str | None = None
         self.last_success: datetime | None = None
-        # API searches are billable even if none of their results survive the
-        # opportunity gates, so store the last automatic attempt rather than
-        # only a successful discovery run.
-        self.web_discovery_last_run: datetime | None = None
         self._load_state()
 
     # ------------------------------------------------------------- lifecycle
@@ -188,6 +186,8 @@ class ScrapeScheduler:
         self._install_scrape_window()
         self._install_monthly_source_health_report()
         self._install_weekly_usage_report()
+        self._install_followup_reminders()
+        self._install_source_review()
         # Re-apply the persisted schedule so automatic runs resume after restart.
         if self.current.mode != "manual":
             try:
@@ -267,27 +267,6 @@ class ScrapeScheduler:
         """
         await self._scrape_all()
 
-    def _web_discovery_due(self, now: datetime | None = None) -> bool:
-        """Whether the metered Whole Web Discovery source may run tonight."""
-        if not (
-            settings.web_discovery_enabled
-            and settings.brave_search_api_key.strip()
-        ):
-            return False
-        current = now or datetime.now(timezone.utc)
-        if current.tzinfo is None:
-            current = current.replace(tzinfo=timezone.utc)
-        if self.web_discovery_last_run is None:
-            return True
-        previous = self.web_discovery_last_run
-        if previous.tzinfo is None:
-            previous = previous.replace(tzinfo=timezone.utc)
-        interval = max(1, int(settings.web_discovery_interval_days))
-        tz = ZoneInfo(settings.scrape_window_timezone)
-        return (
-            current.astimezone(tz).date() - previous.astimezone(tz).date()
-        ).days >= interval
-
     def _install_monthly_source_health_report(self) -> None:
         try:
             self._scheduler.remove_job(_MONTHLY_HEALTH_JOB_ID)
@@ -312,6 +291,46 @@ class ScrapeScheduler:
             "%02d:%02d %s", day, hm[0], hm[1],
             settings.source_health_report_timezone,
         )
+
+    def _install_source_review(self) -> None:
+        """Daily: websites that keep finding nothing move to review."""
+        try:
+            self._scheduler.remove_job(_SOURCE_REVIEW_JOB_ID)
+        except Exception:
+            pass
+        hm = _hhmm(settings.source_review_at)
+        if not settings.source_auto_review_enabled or hm is None:
+            log.info("Scheduler: automatic source review off")
+            return
+        from app.services.source_standing import run_daily_review
+        self._scheduler.add_job(
+            run_daily_review,
+            CronTrigger(hour=hm[0], minute=hm[1],
+                        timezone=settings.scrape_window_timezone),
+            id=_SOURCE_REVIEW_JOB_ID, replace_existing=True, **_JOB_GUARDS,
+        )
+        log.info("Scheduler: automatic source review daily at %02d:%02d %s",
+                 hm[0], hm[1], settings.scrape_window_timezone)
+
+    def _install_followup_reminders(self) -> None:
+        """Email people the saved leads they asked to bring back today."""
+        try:
+            self._scheduler.remove_job(_FOLLOWUP_JOB_ID)
+        except Exception:
+            pass
+        hm = _hhmm(settings.followup_reminder_at)
+        if not settings.followup_reminder_enabled or hm is None:
+            log.info("Scheduler: lead follow-up reminders off")
+            return
+        from app.services.followup_reminders import send_followup_reminders
+        self._scheduler.add_job(
+            send_followup_reminders,
+            CronTrigger(hour=hm[0], minute=hm[1],
+                        timezone=settings.followup_reminder_timezone),
+            id=_FOLLOWUP_JOB_ID, replace_existing=True, **_JOB_GUARDS,
+        )
+        log.info("Scheduler: lead follow-up reminders daily at %02d:%02d %s",
+                 hm[0], hm[1], settings.followup_reminder_timezone)
 
     def _install_weekly_usage_report(self) -> None:
         """Weekly adoption report each Monday evening: to the reviewer for
@@ -537,35 +556,14 @@ class ScrapeScheduler:
                      "(state=%s); its status is left unchanged", manager.state)
             return
         started_at = datetime.now(timezone.utc).replace(tzinfo=None)
-        discovery_due = self._web_discovery_due(
-            started_at.replace(tzinfo=timezone.utc)
-        )
-        excluded = None if discovery_due else {"web_discovery"}
         try:
-            await manager.start(
-                exclude_sources=excluded,
-                priority_sources=["web_discovery"] if discovery_due else None,
-            )
+            await manager.start()
         except RuntimeError:
             log.warning("Scheduled scrape skipped — a job is already running")
             self.last_run = started_at
             self.last_status = "skipped"
             self._save_state()
             return
-        if discovery_due:
-            # Record on dispatch, not completion: Brave requests consume the
-            # allowance even when every candidate is later rejected.
-            self.web_discovery_last_run = started_at
-            log.info(
-                "Whole Web Discovery included in tonight's batch; next "
-                "automatic run is eligible in %s day(s)",
-                max(1, int(settings.web_discovery_interval_days)),
-            )
-        else:
-            log.info(
-                "Whole Web Discovery skipped tonight; ordinary website "
-                "scrapers continue on their daily schedule"
-            )
         self.last_run = started_at
         self.last_status = "running"
         self._save_state()
@@ -598,10 +596,6 @@ class ScrapeScheduler:
                         ),
                         "last_status": self.last_status,
                         "last_success": self.last_success.isoformat() if self.last_success else None,
-                        "web_discovery_last_run": (
-                            self.web_discovery_last_run.isoformat()
-                            if self.web_discovery_last_run else None
-                        ),
                     },
                     indent=2,
                 ),
@@ -619,10 +613,6 @@ class ScrapeScheduler:
             for attr in ("last_run", "last_finished", "last_success"):
                 raw = data.get(attr)
                 setattr(self, attr, datetime.fromisoformat(raw) if raw else None)
-            raw_discovery = data.get("web_discovery_last_run")
-            self.web_discovery_last_run = (
-                datetime.fromisoformat(raw_discovery) if raw_discovery else None
-            )
             self.last_status = data.get("last_status")
         except (ValueError, TypeError, json.JSONDecodeError):
             log.exception("Could not load persisted schedule state — using defaults")

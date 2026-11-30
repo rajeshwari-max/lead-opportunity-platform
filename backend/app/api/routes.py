@@ -177,7 +177,12 @@ def filters_dep(
 def list_opportunities(
     f: OpportunityFilters = Depends(filters_dep), db: Session = Depends(get_db)
 ) -> PaginatedOpportunities:
-    return FilterService(db).query(f)
+    from app.services.award_benefit import apply_admin_choices
+    from app.services.whitelist import apply_flags
+    page = FilterService(db).query(f)
+    apply_admin_choices(db, page.items)
+    apply_flags(db, page.items)
+    return page
 
 
 @router.get("/opportunities/{opportunity_id:int}", response_model=OpportunityOut)
@@ -194,7 +199,12 @@ def get_opportunity(opportunity_id: int, db: Session = Depends(get_db)) -> Oppor
     opp = db.get(Opportunity, opportunity_id)
     if opp is None:
         raise HTTPException(status_code=404, detail="Opportunity not found")
-    return OpportunityOut.model_validate(opp)
+    from app.services.award_benefit import apply_admin_choices
+    from app.services.whitelist import apply_flags
+    out = OpportunityOut.model_validate(opp)
+    apply_admin_choices(db, [out])
+    apply_flags(db, [out])
+    return out
 
 
 @router.post(

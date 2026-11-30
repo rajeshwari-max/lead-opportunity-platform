@@ -128,7 +128,14 @@ def award_details(opportunity_id: int, owner=Depends(storage.personal), db: Sess
     if not db.get(Opportunity, opportunity_id):
         raise HTTPException(404, "Opportunity not found")
     row = db.get(LeadMetadata, opportunity_id)
-    return {"award_type": row.award_type if row else "unknown", "award_evidence": row.award_evidence if row else ""}
+    if row and row.award_type != "unknown":
+        return {"award_type": row.award_type, "award_evidence": row.award_evidence, "source": "admin"}
+    # Nothing set by an admin: what the lead's own text says.
+    from app.services.award_benefit import detect
+    opp = db.get(Opportunity, opportunity_id)
+    found = detect(opp.title, opp.summary, opp.eligibility, opp.funding_amount)
+    return {"award_type": found["type"], "award_evidence": found["evidence"],
+            "source": "detected" if found["type"] != "unknown" else "none"}
 
 
 @router.put("/awards/{opportunity_id}")

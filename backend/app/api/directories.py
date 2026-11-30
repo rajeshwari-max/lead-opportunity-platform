@@ -148,8 +148,13 @@ def listing(kind: Kind, db: Session = Depends(get_db)):
             ScrapeRun.source_key, func.count(), func.sum(ScrapeRun.found),
             func.sum(ScrapeRun.saved), func.max(ScrapeRun.started_at)).group_by(ScrapeRun.source_key)):
             stats[key] = {"runs": count, "found": found or 0, "saved": saved or 0, "last_attempt": last}
+    standing = {}
+    if kind == "website":
+        from app.services.source_standing import standing_for
+        standing = standing_for(db, rows)
     return [{**entry_data(r), "review_due": r.review_date is not None and r.review_date <= application_today(),
-             "performance": stats.get(r.scope, {"runs": 0, "found": 0, "saved": 0, "last_attempt": None})}
+             "performance": stats.get(r.scope, {"runs": 0, "found": 0, "saved": 0, "last_attempt": None}),
+             **({"standing": standing.get(r.id)} if kind == "website" else {})}
             for r in rows]
 
 
