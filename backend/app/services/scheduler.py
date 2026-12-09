@@ -95,8 +95,16 @@ def _hhmm(value: str) -> tuple[int, int] | None:
     return (h, m) if 0 <= h < 24 and 0 <= m < 60 else None
 
 
-def _alert(subject: str, verdict: str, report: dict) -> None:
-    """Email the scrape-window verdict to the alert address. Never raises."""
+def _alert(subject: str, verdict: str, report: dict,
+           since: datetime | None = None, with_sources: bool = False) -> None:
+    """Email the scrape-window verdict to the alert address. Never raises.
+
+    with_sources=True (the morning report once the run has ended) adds every
+    source on the platform, grouped by what it gave in this run: new leads,
+    listings but nothing new, nothing found, failed, not scraped
+    (services/nightly_source_summary.py). Sent as HTML tables with a plain-text
+    copy. If that section cannot be built, the short report still goes out.
+    """
     counts = ", ".join(f"{n} {s}" for s, n in sorted(report["statuses"].items()))
     active = report.get("state") in ("running", "paused")
     timing = (
@@ -111,7 +119,20 @@ def _alert(subject: str, verdict: str, report: dict) -> None:
         lines += ["", "In progress:"]
         lines += [f"  - {r['source']}: page {r['pages']}, {r['saved']} saved, "
                   f"idle {r['idle_min']} min" for r in report["running"]]
-    if report.get("problems"):
+    html = None
+    if with_sources:
+        try:
+            from app.database.db import session_scope
+            from app.services import nightly_source_summary as nss
+            with session_scope() as db:
+                summary = nss.build(db, since)
+            intro = [verdict, lines[2], f"New opportunities saved: {report['saved']}."]
+            html = nss.render_html(summary, intro)
+            lines = intro + ["", nss.render_text(summary)]
+        except Exception:                                       # noqa: BLE001
+            log.exception("per-source summary could not be built; sending the short report")
+            html = None
+    if html is None and report.get("problems"):
         lines += ["", "Sources needing attention:"]
         lines += [
             f"  - {p['source']}: {p['status']}"
@@ -120,7 +141,10 @@ def _alert(subject: str, verdict: str, report: dict) -> None:
         ]
     try:
         from app.services import email_service
-        email_service.send_alert(subject=subject, body="\n".join(lines))
+        if html is not None:
+            email_service.send_alert(subject=subject, body="\n".join(lines), html=html)
+        else:
+            email_service.send_alert(subject=subject, body="\n".join(lines))
     except Exception:                                           # noqa: BLE001
         log.exception("scrape window alert could not be sent")
 
@@ -392,6 +416,8 @@ class ScrapeScheduler:
                 f"Nightly scrape report: {self.last_status or 'no run recorded'}",
                 verdict,
                 report,
+                self.last_run,
+                True,
             )
             return
         report = manager.health_report(stall_s=settings.scrape_stall_minutes * 60)

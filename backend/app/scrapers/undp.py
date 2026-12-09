@@ -14,6 +14,7 @@ site ignores them and repeats page one.
 """
 from __future__ import annotations
 
+import logging
 import re
 from urllib.parse import urljoin
 
@@ -24,6 +25,8 @@ from app.schemas.opportunity import RawOpportunity
 from app.scrapers.generic_listing import GenericListingScraper, rows_signature
 from app.scrapers.registry import register
 
+
+log = logging.getLogger("scraper")
 
 _PROCESS = re.compile(r"^\s*([A-Z][A-Z0-9_-]*)\b", re.IGNORECASE)
 _RECORD_TYPES = {
@@ -66,6 +69,10 @@ class UNDPProcurementScraper(GenericListingScraper):
         "require_funding_signal": False,
         "refresh_on_reseen": True,
     }
+
+    # More than this share of notice rows without a title, link or deadline
+    # date means the layout changed: fail loudly instead of storing a part.
+    MAX_MALFORMED_SHARE = 0.2
 
     _CARD_SELECTOR = (
         'a.vacanciesTable__row[href*="view_negotiation.cfm"], '
@@ -161,11 +168,23 @@ class UNDPProcurementScraper(GenericListingScraper):
             ))
 
         if malformed:
-            raise RuntimeError(
-                f"UNDP changed or omitted required fields on {len(malformed)} "
-                f"of {len(cards)} notice row(s); refusing partial coverage. "
-                f"Examples: {', '.join(malformed[:3])}"
-            )
+            # A handful of notices with a blank or unusual Deadline cell is
+            # normal on a 500-notice board. Failing the whole source for one
+            # of them meant no UNDP notice was stored at all that night. Skip
+            # those rows and say so; fail only when so many rows lack the
+            # fields that UNDP has evidently changed its layout.
+            share = len(malformed) / len(cards)
+            self.last_probe["malformed_rows"] = len(malformed)
+            if not items or share > self.MAX_MALFORMED_SHARE:
+                raise RuntimeError(
+                    f"UNDP changed or omitted required fields on {len(malformed)} "
+                    f"of {len(cards)} notice row(s); refusing partial coverage. "
+                    f"Examples: {', '.join(malformed[:3])}"
+                )
+            log.warning(
+                "[%s] skipped %s of %s notice row(s) with no title, link or "
+                "deadline date (e.g. %s)", self.name, len(malformed), len(cards),
+                ", ".join(malformed[:3]))
 
         self._page_had_items = bool(items)
         self._prev_signature, self._page_signature = (

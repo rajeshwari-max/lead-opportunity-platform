@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # ended and recorded as failed, and its slot goes to the next source.
     # Applies to every run, full or bounded. 0 = never.
     source_stall_minutes: int = 30
+    # Rows stored per database call. A page bigger than this (UNDP, UNGM) is
+    # stored in chunks, each counting as progress for the stall check above.
+    ingest_chunk_rows: int = 50
     max_concurrent_sources: int = 5     # websites scraped at the same time. With ~80
                                         # sources, running them all at once saturated
                                         # the event loop and froze the progress API.
@@ -195,6 +198,10 @@ class Settings(BaseSettings):
     # UNGM (scrapers/ungm.py): stop scrolling the public notice list after
     # this many notices. The list held well under this on 2026-11-23.
     ungm_max_notices: int = 3000
+    # Stop scrolling after this many minutes and read what has loaded. Keeps
+    # the browser step well inside source_stall_minutes (30), which would
+    # otherwise end the source as "stuck" mid-scroll and lose every row.
+    ungm_scroll_minutes: int = 15
     semantic_mode: str = "shadow"
     semantic_model: str = "BAAI/bge-small-en-v1.5"
     semantic_cache_dir: str = ""          # default backend/data/models

@@ -5,6 +5,68 @@ what was changed, **why**, and how to verify it.
 
 ---
 
+## 2026-12-09 — Morning scrape report lists every source and what it gave
+
+The 6 AM "Nightly scrape report" listed only the failed sources, so it could
+not say how many sources the platform has or how many are giving leads. Once
+the night's run has ended, it now lists **every source on the platform**, in
+one group each (`services/nightly_source_summary.py`):
+
+- **Found new leads**: found N, N new.
+- **Found listings, but nothing new**: how many were already stored, closed,
+  or not an opportunity.
+- **Read the site but found nothing on it**.
+- **Failed**: could not read the site, with the reason (blocked, page did not
+  load, layout changed, stuck ...).
+- **Stopped part-way**, if any.
+- **Not scraped**: held out of production, paused or dropped in Directories,
+  or the run ended before it reached the source.
+
+A summary on top gives the totals: sources on the platform, scraped, giving
+results (returned listings), giving nothing (empty or failed), new leads saved
+and live leads on the dashboard. Each source line also shows its live leads on
+the dashboard. Sent as an HTML email with tables, plus a plain-text copy. Built
+from the run history in the database, so it is complete after a restart too;
+if it cannot be built, the short report is sent as before.
+
+- Verify: `pytest tests/test_nightly_source_summary.py
+  tests/test_nightly_scrape_window.py`.
+
+---
+
+## 2026-12-09 — UNDP and UNGM: stop failing, scrape every night again
+
+Both sources put their whole list on ONE page (UNDP about 500 notices, UNGM
+1,500+), and three things made that page fail:
+
+- **Ended as "stuck" while storing.** Storing a row takes about 2 seconds, so
+  storing one page took 20 minutes (UNDP) to over an hour (UNGM) in a single
+  call. The stall check heard nothing for 30 minutes and ended the source as
+  failed. Pages are now stored in chunks of 50 rows (`LOP_INGEST_CHUNK_ROWS`)
+  and every chunk counts as progress, with a "stored rows 51-100 of 512" log
+  line. Shorter writes also hold the SQLite lock for seconds, not minutes
+  (UNDP once crashed on "database is locked"). Applies to every source; pages
+  under 50 rows are stored exactly as before.
+- **UNDP: one odd row failed the whole board.** A notice with a blank title,
+  link or deadline cell raised "refusing partial coverage" and nothing was
+  stored that night. Such rows are now skipped and logged; the source still
+  fails loudly if more than 20% of rows are like that (a real layout change).
+- **UNGM: the browser step.** The page open now waits for the document, not
+  every tracker (`domcontentloaded`, 90 s); scrolling stops after 15 minutes
+  (`LOP_UNGM_SCROLL_MINUTES`) so it stays inside the 30-minute stall check;
+  and an error part-way down keeps the notices already loaded instead of
+  losing them all.
+- Both run in the nightly 22:00 scrape. Sources that have gone longest without
+  completing go first, so both start early each night.
+- New read-only `scripts/source_runs.py <source> ...`: Directories status,
+  production switch and the latest runs with outcome and error, to see why a
+  source failed.
+- Verify: `pytest tests/test_chunked_ingest.py tests/test_undp_procurement_scraper.py
+  tests/test_ungm.py`; after a night, `python scripts/source_runs.py
+  undp_procurement ungm`.
+
+---
+
 ## 2026-11-30 — Nightly scrape stops by itself when done (new pages only)
 
 - The nightly scrape started at 22:00 and re-read every page of every source

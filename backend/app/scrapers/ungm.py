@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 
 from bs4 import BeautifulSoup
 
@@ -75,6 +76,7 @@ class UNGMScraper(BaseScraper):
         from playwright.sync_api import sync_playwright
 
         cap = max(15, int(settings.ungm_max_notices))
+        deadline = time.monotonic() + max(1, int(settings.ungm_scroll_minutes)) * 60
         with sync_playwright() as pw:
             browser = pw.chromium.launch(headless=True)
             try:
@@ -82,23 +84,40 @@ class UNGMScraper(BaseScraper):
                     user_agent=settings.user_agent, locale="en-US",
                     extra_http_headers={"Accept-Language": "en-US,en;q=0.9"})
                 page = context.new_page()
-                page.goto(url, timeout=int(settings.request_timeout * 1000))
-                page.wait_for_selector(ROW, timeout=60_000)
+                # "domcontentloaded", not the default "load": the notice list
+                # is filled in by the page's own script afterwards, and waiting
+                # for every tracker and font to finish timed out at 30 s.
+                page.goto(url, wait_until="domcontentloaded",
+                          timeout=int(max(settings.request_timeout, 90) * 1000))
+                page.wait_for_selector(ROW, timeout=90_000)
                 count = page.locator(ROW).count()
                 stalls = 0
-                while count < cap and stalls < 3:
-                    page.mouse.wheel(0, 20_000)
-                    page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
-                    try:
-                        page.wait_for_function(
-                            f"document.querySelectorAll('{ROW}').length > {count}",
-                            timeout=15_000)
-                        stalls = 0
-                    except Exception:
-                        stalls += 1     # nothing new in 15 s: probably the end
-                    count = page.locator(ROW).count()
-                log.info("[ungm] %s open notices loaded by scrolling%s", count,
-                         " (cap reached)" if count >= cap else "")
+                stop_reason = "end of list"
+                try:
+                    while stalls < 3:
+                        if count >= cap:
+                            stop_reason = "cap reached"
+                            break
+                        if time.monotonic() >= deadline:
+                            stop_reason = (f"{settings.ungm_scroll_minutes}-minute "
+                                           f"scroll limit reached")
+                            break
+                        page.mouse.wheel(0, 20_000)
+                        page.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                        try:
+                            page.wait_for_function(
+                                f"document.querySelectorAll('{ROW}').length > {count}",
+                                timeout=15_000)
+                            stalls = 0
+                        except Exception:
+                            stalls += 1     # nothing new in 15 s: probably the end
+                        count = page.locator(ROW).count()
+                except Exception as exc:    # noqa: BLE001
+                    # A failure part-way down the list must not throw away the
+                    # notices already loaded: read what is on the page.
+                    stop_reason = f"scrolling stopped early ({type(exc).__name__})"
+                    log.warning("[ungm] %s after %s notices: %s", stop_reason, count, exc)
+                log.info("[ungm] %s open notices loaded by scrolling (%s)", count, stop_reason)
                 return page.content()
             finally:
                 browser.close()

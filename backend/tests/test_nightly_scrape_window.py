@@ -66,7 +66,7 @@ def alerts(monkeypatch):
     from app.services import email_service
     sent = []
     monkeypatch.setattr(email_service, "send_alert",
-                        lambda subject, body, to=None: sent.append((subject, body)))
+                        lambda subject, body, to=None, html=None: sent.append((subject, body)))
     return sent
 
 

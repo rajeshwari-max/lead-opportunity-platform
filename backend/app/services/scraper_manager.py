@@ -548,20 +548,41 @@ class ScraperManager:
         try:
             async for batch in scraper.crawl(source_stop, self._pause, on_progress):
                 prog["found"] += len(batch)
-                ingest_counts = await asyncio.to_thread(
-                    self._ingest, batch, scraper.curated, scraper.name)
-                # Storing a page is progress too. A 500-row page takes minutes
-                # to classify and store, and the stall watchdog only heard
-                # about a page once the crawl resumed after it.
-                self.last_activity = self.source_activity[scraper.name] = time.monotonic()
-                # Keep compatibility with source-policy tests and any local
-                # extension that stubs the historical five-count contract.
-                # The real ingest path returns the sixth, explicit live count.
-                if len(ingest_counts) == 6:
-                    saved, new_live, expired, dupes, spam, rejected = ingest_counts
-                else:
-                    saved, expired, dupes, spam, rejected = ingest_counts
-                    new_live = saved
+                # Store a big page in chunks, and count every stored chunk as
+                # progress. UNDP (~500 notices) and UNGM (~1,500+) put their
+                # whole list on ONE page, and storing a row takes about 2 s,
+                # so one page took 20 minutes to well over an hour to store in
+                # a single call. The stall watchdog heard nothing for that
+                # long and ended the source as "stuck" at 30 minutes, losing
+                # the page. Chunks also hold the SQLite write lock for seconds
+                # rather than minutes ("database is locked" crashes).
+                saved = new_live = expired = dupes = spam = rejected = 0
+                step = max(1, int(settings.ingest_chunk_rows))
+                for start in range(0, len(batch), step):
+                    ingest_counts = await asyncio.to_thread(
+                        self._ingest, batch[start:start + step], scraper.curated, scraper.name)
+                    # Storing a chunk is progress too.
+                    self.last_activity = self.source_activity[scraper.name] = time.monotonic()
+                    # Keep compatibility with source-policy tests and any local
+                    # extension that stubs the historical five-count contract.
+                    # The real ingest path returns the sixth, explicit live count.
+                    if len(ingest_counts) == 6:
+                        c_saved, c_live, c_expired, c_dupes, c_spam, c_rejected = ingest_counts
+                    else:
+                        c_saved, c_expired, c_dupes, c_spam, c_rejected = ingest_counts
+                        c_live = c_saved
+                    saved += c_saved
+                    new_live += c_live
+                    expired += c_expired
+                    dupes += c_dupes
+                    spam += c_spam
+                    rejected += c_rejected
+                    if len(batch) > step:
+                        prog["stored_rows"] = min(len(batch), start + step)
+                        self._log(
+                            f"[{scraper.display_name}] stored rows "
+                            f"{start + 1}-{min(len(batch), start + step)} of {len(batch)}"
+                        )
                 prog["saved"] += saved
                 prog["new_live"] = prog.get("new_live", 0) + new_live
                 prog["skipped_expired"] += expired

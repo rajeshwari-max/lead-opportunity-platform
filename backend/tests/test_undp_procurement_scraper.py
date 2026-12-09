@@ -63,6 +63,23 @@ def test_missing_required_source_field_fails_instead_of_partial_coverage():
         )
 
 
+def test_a_few_rows_without_a_deadline_are_skipped_not_the_whole_board():
+    # One odd notice on a 500-notice board used to fail the whole source, so
+    # nothing from UNDP was stored that night.
+    html = "".join(_card(notice_id=str(i)) for i in range(1, 10)) + _card(notice_id="10", deadline="")
+    scraper = UNDPProcurementScraper()
+    rows = scraper.parse_listing(html, scraper.start_url)
+    assert len(rows) == 9
+    assert scraper.last_probe["malformed_rows"] == 1
+
+
+def test_many_rows_without_a_deadline_still_fail_as_a_layout_change():
+    html = "".join(_card(notice_id=str(i)) for i in range(1, 4)) + "".join(
+        _card(notice_id=str(i), deadline="") for i in range(4, 7))
+    with pytest.raises(RuntimeError, match="refusing partial coverage"):
+        UNDPProcurementScraper().parse_listing(html, UNDPProcurementScraper.start_url)
+
+
 def test_blank_process_is_kept_without_inventing_a_source_type():
     rows = UNDPProcurementScraper().parse_listing(
         _card(title="PAZ - Compra Menor equipos de tecnología", process=""),
