@@ -5,6 +5,38 @@ what was changed, **why**, and how to verify it.
 
 ---
 
+## 2026-12-10 — Weekly check of every source not giving leads
+
+Sources switched off in the code (`production_enabled=False`: pages of past
+grants, invitation-only, sites that blocked us) and sources paused or dropped
+in Directories were never looked at again, so an open call published on one of
+them later went unnoticed. Now, every week (`services/weekly_source_recheck.py`):
+
+- **Sources out of the nightly scrape are read again, check only.** Up to 3
+  pages each, 10 minutes each, one at a time, 2 hours in total. **Nothing is
+  saved and nothing is changed.** The rows go through the same opportunity
+  filter as the nightly scrape and their closing dates are read. Each source
+  gets one verdict: *has open calls again* (passes the filter and closes in
+  the future, with up to 3 examples and links), *listings but none open*,
+  *nothing listed*, *could not read the site* (including "still shows a bot
+  check"), or *ran out of time*. A blocked site is read the normal way once
+  more; no check is bypassed.
+- **Sources in the nightly scrape with no new lead in 7 days are listed**, with
+  the latest night's result, the date of their last new lead and their live
+  leads. They are read every night already, so they are not read again.
+- Emailed to the alert address (same as the nightly report) every Sunday at
+  19:30 IST, so it ends before the 22:00 scrape; skipped if a scrape is
+  running. Switching a source back on stays a person's decision.
+- Settings `LOP_SOURCE_RECHECK_*` (day, time, pages, per-source and total time
+  limit, quiet days, on/off). Latest report also saved to
+  `backend/data/source_recheck_last.json`.
+- On demand: `python scripts/recheck_sources.py --list` (which sources),
+  `--no-email` (print only), `--only <key>`.
+- Verify: `pytest tests/test_weekly_source_recheck.py
+  tests/test_nightly_scrape_window.py tests/test_source_stop_on_exit.py`.
+
+---
+
 ## 2026-12-09 — Morning scrape report lists every source and what it gave
 
 The 6 AM "Nightly scrape report" listed only the failed sources, so it could

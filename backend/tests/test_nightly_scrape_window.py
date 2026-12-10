@@ -330,3 +330,19 @@ def test_source_review_runs_daily_and_can_be_switched_off(sched, monkeypatch):
     monkeypatch.setattr(mod.settings, "source_review_at", "")
     sched._install_source_review()
     assert "source-standing-review" not in sched._scheduler.jobs
+
+
+def test_weekly_source_check_runs_sunday_evening_before_the_scrape(sched, monkeypatch):
+    from app.services import scheduler as mod
+    monkeypatch.setattr(mod.settings, "source_recheck_enabled", True)
+    monkeypatch.setattr(mod.settings, "source_recheck_day", "sun")
+    monkeypatch.setattr(mod.settings, "source_recheck_at", "19:30")
+    sched.start()
+    func, trigger = sched._scheduler.jobs["weekly-source-recheck"]
+    assert func.__name__ == "scheduled_recheck"
+    text = str(trigger)
+    assert "day_of_week='sun'" in text and "hour='19'" in text and "minute='30'" in text
+    assert str(trigger.timezone) == "Asia/Kolkata"
+    monkeypatch.setattr(mod.settings, "source_recheck_enabled", False)
+    sched._install_source_recheck()
+    assert "weekly-source-recheck" not in sched._scheduler.jobs

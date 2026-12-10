@@ -99,6 +99,21 @@ class Settings(BaseSettings):
     source_suggest_drop_after_days: int = 14
     source_review_at: str = "08:30"
 
+    # Weekly check of every source not giving leads
+    # (services/weekly_source_recheck.py). Sources out of the nightly scrape
+    # (switched off in source_manifest.py, or paused/dropped in Directories)
+    # are read again in check-only mode (nothing saved); sources in the
+    # nightly scrape with no new lead for source_recheck_quiet_days are listed.
+    # The email goes to the alert address. Day: mon..sun; time in
+    # scrape_window_timezone, early enough to end before the 22:00 scrape.
+    source_recheck_enabled: bool = True
+    source_recheck_day: str = "sun"
+    source_recheck_at: str = "19:30"
+    source_recheck_pages: int = 3
+    source_recheck_source_timeout_s: int = 600
+    source_recheck_total_minutes: int = 120
+    source_recheck_quiet_days: int = 7
+
     # How long an undated ("Ongoing") listing may go unseen by a scrape before it
     # is retired. These rows carry no deadline, so nothing else can ever close
     # them — without this they stay in the live view permanently, which is why

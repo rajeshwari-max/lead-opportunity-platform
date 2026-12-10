@@ -32,6 +32,7 @@ _MONTHLY_HEALTH_JOB_ID = "monthly-source-health-report"
 _WEEKLY_USAGE_JOB_ID = "weekly-lead-gen-usage-report"
 _FOLLOWUP_JOB_ID = "lead-followup-reminders"
 _SOURCE_REVIEW_JOB_ID = "source-standing-review"
+_SOURCE_RECHECK_JOB_ID = "weekly-source-recheck"
 
 # APScheduler's defaults already give max_instances=1 and coalesce=True, but
 # they are spelled out on every job below because "the default happens to be
@@ -212,6 +213,7 @@ class ScrapeScheduler:
         self._install_weekly_usage_report()
         self._install_followup_reminders()
         self._install_source_review()
+        self._install_source_recheck()
         # Re-apply the persisted schedule so automatic runs resume after restart.
         if self.current.mode != "manual":
             try:
@@ -335,6 +337,29 @@ class ScrapeScheduler:
         )
         log.info("Scheduler: automatic source review daily at %02d:%02d %s",
                  hm[0], hm[1], settings.scrape_window_timezone)
+
+    def _install_source_recheck(self) -> None:
+        """Weekly: read the switched-off sources again (check only, nothing
+        saved) and list the nightly sources with no new lead in a week."""
+        try:
+            self._scheduler.remove_job(_SOURCE_RECHECK_JOB_ID)
+        except Exception:
+            pass
+        hm = _hhmm(settings.source_recheck_at)
+        day = (settings.source_recheck_day or "").strip().lower()[:3]
+        if not settings.source_recheck_enabled or hm is None or day not in (
+                "mon", "tue", "wed", "thu", "fri", "sat", "sun"):
+            log.info("Scheduler: weekly source check off")
+            return
+        from app.services.weekly_source_recheck import scheduled_recheck
+        self._scheduler.add_job(
+            scheduled_recheck,
+            CronTrigger(day_of_week=day, hour=hm[0], minute=hm[1],
+                        timezone=settings.scrape_window_timezone),
+            id=_SOURCE_RECHECK_JOB_ID, replace_existing=True, **_JOB_GUARDS,
+        )
+        log.info("Scheduler: weekly source check every %s at %02d:%02d %s",
+                 day, hm[0], hm[1], settings.scrape_window_timezone)
 
     def _install_followup_reminders(self) -> None:
         """Email people the saved leads they asked to bring back today."""

@@ -126,10 +126,12 @@ def test_all_three_jobs_carry_the_guards():
     # digest, deadline audit, the scrape-window jobs (one add_job in a loop
     # installs the 22:00 start, 06:00 health check and 08:00 hard stop) and
     # the monthly source-health report, the weekly usage report, the daily
-    # lead follow-up reminders and the daily source review
-    assert src.count("**_JOB_GUARDS") == 7, (
+    # lead follow-up reminders, the daily source review and the weekly
+    # source check
+    assert src.count("**_JOB_GUARDS") == 8, (
         "the digest, deadline audit, scrape-window, monthly report, weekly "
-        "usage report, follow-up reminder and source review jobs need the "
+        "usage report, follow-up reminder, source review and weekly source "
+        "check jobs need the "
         "standard guards")
     assert src.count("**_SCRAPE_JOB_GUARDS") == 1, (
         "the scrape needs its longer recovery window plus the same concurrency guards")
